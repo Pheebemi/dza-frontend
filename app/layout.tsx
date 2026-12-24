@@ -21,7 +21,7 @@ const jenjoText = localFont({
 
 export const viewport: Viewport = { themeColor: '#1b44d8' };
 
-const siteUrl = 'https://jenjo.ai';
+const siteUrl = 'https://ai.pheedev.online';
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
