@@ -1,4 +1,20 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Jenjo AI
+
+The web app for Pheebemi, an AI tutor for Jenjo (Dza), spoken in Taraba State,
+Nigeria. Next.js, Tailwind and react-three-fiber. The API is
+[dza-backend](https://github.com/Pheebemi/dza-backend); point the app at it with
+`NEXT_PUBLIC_API_URL` (default `http://localhost:8000`).
+
+## Design
+
+- **Four bands of cloth.** Red is the alphabet, green vocabulary, blue phrases and
+  gold numbers. Colours live in `app/globals.css` and `components/three/palette.ts`.
+- **3D models are code**, in `components/three/models.tsx`, so there are no model
+  files to download. Add one there, then list it in `Hero.tsx` or a lesson page.
+- **3D letters** come from `components/three/glyphs.json`, generated from the
+  display font by `scripts/build_glyphs.py`.
+- Scenes render only while on screen, hold still for people who prefer reduced
+  motion, and pages still work without WebGL.
 
 ## Getting Started
 
@@ -17,8 +33,6 @@ bun dev
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
 ## Learn More
 
