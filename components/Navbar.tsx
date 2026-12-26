@@ -4,22 +4,17 @@ import { useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { getUsername, logout } from '@/lib/api';
+import { getUsername, logout, onAuthChange } from '@/lib/api';
 
 const links = [
   { href: '/chat', label: 'Chat' },
   { href: '/learn', label: 'Learn' },
 ];
 
-const subscribe = (notify: () => void) => {
-  window.addEventListener('storage', notify);
-  return () => window.removeEventListener('storage', notify);
-};
-
 export default function Navbar({ onCloth = false }: { onCloth?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const username = useSyncExternalStore(subscribe, getUsername, () => null);
+  const username = useSyncExternalStore(onAuthChange, getUsername, () => null);
 
   const handleLogout = () => {
     logout();
