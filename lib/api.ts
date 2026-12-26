@@ -2,6 +2,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 const TOKEN_KEY = 'pheebemi_token';
 const USERNAME_KEY = 'pheebemi_username';
+const AUTH_EVENT = 'pheebemi:auth';
 
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -16,16 +17,45 @@ export function getUsername(): string | null {
 function setAuth(token: string, username: string) {
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USERNAME_KEY, username);
+  window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
 export function logout() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USERNAME_KEY);
+  window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
-function authHeaders(): Record<string, string> {
+/** Run `notify` whenever someone logs in or out, in this tab or another. */
+export function onAuthChange(notify: () => void) {
+  window.addEventListener(AUTH_EVENT, notify);
+  window.addEventListener('storage', notify);
+  return () => {
+    window.removeEventListener(AUTH_EVENT, notify);
+    window.removeEventListener('storage', notify);
+  };
+}
+
+/** The server no longer accepts the saved login. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Your login has ended. Log in again to continue.');
+  }
+}
+
+/** Fetch as the signed-in user. A saved token only proves someone logged in
+ *  once; if the server rejects it, forget it so the app sends them to log in. */
+async function authFetch(path: string, init: RequestInit = {}) {
   const token = getToken();
-  return token ? { Authorization: `Token ${token}` } : {};
+  const headers = new Headers(init.headers);
+  if (token) headers.set('Authorization', `Token ${token}`);
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (res.status === 401) {
+    // Don't undo a newer login that landed while this request was in flight.
+    if (getToken() === token) logout();
+    throw new SessionExpiredError();
+  }
+  return res;
 }
 
 async function readError(res: Response): Promise<string> {
@@ -73,9 +103,9 @@ export async function sendMessage(
   conversationId: string | null,
   regenerate = false,
 ) {
-  const response = await fetch(`${API_BASE}/api/chat/`, {
+  const response = await authFetch('/api/chat/', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, conversation_id: conversationId, regenerate }),
   });
   if (!response.ok) {
@@ -94,9 +124,7 @@ export async function sendMessage(
 export async function getConversation(conversationId: string, before?: number, limit = 20) {
   const params = new URLSearchParams({ limit: String(limit) });
   if (before != null) params.set('before', String(before));
-  const res = await fetch(`${API_BASE}/api/conversations/${conversationId}/?${params}`, {
-    headers: authHeaders(),
-  });
+  const res = await authFetch(`/api/conversations/${conversationId}/?${params}`);
   if (!res.ok) {
     throw new Error(`API error: ${res.status}`);
   }
@@ -114,7 +142,7 @@ export interface ConversationSummary {
 }
 
 export async function listConversations() {
-  const res = await fetch(`${API_BASE}/api/conversations/`, { headers: authHeaders() });
+  const res = await authFetch('/api/conversations/');
   if (!res.ok) {
     throw new Error(`API error: ${res.status}`);
   }
@@ -122,10 +150,7 @@ export async function listConversations() {
 }
 
 export async function deleteConversation(conversationId: string) {
-  const res = await fetch(`${API_BASE}/api/conversations/${conversationId}/`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
+  const res = await authFetch(`/api/conversations/${conversationId}/`, { method: 'DELETE' });
   if (!res.ok && res.status !== 204) {
     throw new Error(`API error: ${res.status}`);
   }

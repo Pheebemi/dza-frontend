@@ -14,6 +14,8 @@ import {
   listConversations,
   deleteConversation,
   getToken,
+  onAuthChange,
+  SessionExpiredError,
   ConversationSummary,
   Message,
 } from '@/lib/api';
@@ -36,11 +38,6 @@ const SUGGESTIONS = [
 
 type UiMessage = Message & { isError?: boolean };
 
-const subscribe = (notify: () => void) => {
-  window.addEventListener('storage', notify);
-  return () => window.removeEventListener('storage', notify);
-};
-
 /** A question handed over from another page (/chat?ask=…), kept across login. */
 function takeQuestion() {
   const fromUrl = new URLSearchParams(window.location.search).get('ask');
@@ -49,24 +46,52 @@ function takeQuestion() {
 
 export default function ChatPage() {
   const router = useRouter();
-  const authed = useSyncExternalStore(subscribe, () => getToken() !== null, () => false);
+  const token = useSyncExternalStore(onAuthChange, getToken, () => null);
+  // The chats loaded with this token; proves the server accepts it.
+  const [session, setSession] = useState<{ token: string; chats: ConversationSummary[] } | null>(null);
 
-  // Require login: redirect to /login if there's no token.
+  // No login, or one the server has just rejected: go and log in.
   useEffect(() => {
     if (getToken()) return;
     const question = takeQuestion();
     if (question) sessionStorage.setItem(ASK_KEY, question);
     router.replace('/login');
-  }, [router]);
+  }, [router, token]);
 
-  return authed ? <ChatRoom /> : null;
+  // Check the login before showing the chat, by loading the chat list with it.
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    listConversations()
+      .catch((err): ConversationSummary[] => {
+        if (err instanceof SessionExpiredError) throw err;
+        return []; // server unreachable: that doesn't mean they're logged out
+      })
+      .then((chats) => live && setSession({ token, chats }))
+      .catch(() => {}); // rejected: the token is gone, so the effect above redirects
+    return () => {
+      live = false;
+    };
+  }, [token]);
+
+  if (token && session?.token === token) return <ChatRoom key={token} initialChats={session.chats} />;
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <Navbar />
+      <p role="status" className="flex flex-1 items-center justify-center gap-3 text-lg text-muted">
+        <span className="h-6 w-6 animate-spin rounded-full border-4 border-line border-t-cobalt" />
+        Opening your chats…
+      </p>
+    </div>
+  );
 }
 
-function ChatRoom() {
+function ChatRoom({ initialChats }: { initialChats: ConversationSummary[] }) {
   const [draft] = useState(takeQuestion);
   const [messages, setMessages] = useState<UiMessage[]>([WELCOME]);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [conversations, setConversations] = useState(initialChats);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(() => localStorage.getItem(STORAGE_KEY) !== null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -125,9 +150,8 @@ function ChatRoom() {
     if (window.location.search) window.history.replaceState(null, '', '/chat');
   }, []);
 
-  // Resume a saved conversation + load the sidebar list on first load.
+  // Resume a saved conversation on first load.
   useEffect(() => {
-    refreshList();
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return;
     getConversation(saved)
@@ -145,7 +169,7 @@ function ChatRoom() {
         /* backend unreachable — keep the welcome screen, don't wipe the id */
       })
       .finally(() => setRestoring(false));
-  }, [refreshList]);
+  }, []);
 
   useEffect(() => {
     // Don't yank to the bottom when we just prepended older messages.
@@ -199,6 +223,11 @@ function ChatRoom() {
       refreshList();
       animateReply(data.reply);
     } catch (err) {
+      if (err instanceof SessionExpiredError) {
+        // On the way to the login page: keep what they wrote for afterwards.
+        sessionStorage.setItem(ASK_KEY, text);
+        return;
+      }
       const content =
         err instanceof Error && err.message
           ? err.message
