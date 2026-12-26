@@ -131,25 +131,17 @@ export async function deleteConversation(conversationId: string) {
   }
 }
 
-export async function getAlphabet() {
-  const res = await fetch(`${API_BASE}/api/alphabet/`);
+async function getJson(path: string) {
+  const res = await fetch(`${API_BASE}${path}`);
+  if (!res.ok) throw new Error(`API error: ${res.status}`);
   return res.json();
 }
 
-export async function getVocabulary(category?: string) {
-  const url = category
-    ? `${API_BASE}/api/vocabulary/?category=${encodeURIComponent(category)}`
-    : `${API_BASE}/api/vocabulary/`;
-  const res = await fetch(url);
-  return res.json();
-}
+export const getAlphabet = () => getJson('/api/alphabet/');
 
-export async function getPhrases() {
-  const res = await fetch(`${API_BASE}/api/phrases/`);
-  return res.json();
-}
+export const getVocabulary = (category?: string) =>
+  getJson(`/api/vocabulary/${category ? `?category=${encodeURIComponent(category)}` : ''}`);
 
-export async function getNumbers() {
-  const res = await fetch(`${API_BASE}/api/numbers/`);
-  return res.json();
-}
+export const getPhrases = () => getJson('/api/phrases/');
+
+export const getNumbers = () => getJson('/api/numbers/');

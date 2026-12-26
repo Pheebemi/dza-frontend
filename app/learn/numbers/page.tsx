@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Navbar from '@/components/Navbar';
-import Loader from '@/components/Loader';
+import { useState } from 'react';
+import LessonHeader from '@/components/LessonHeader';
+import LoadState from '@/components/LoadState';
+import Footer from '@/components/Footer';
+import { SoloStage } from '@/components/three';
 import { getNumbers } from '@/lib/api';
+import { useLoad } from '@/lib/useLoad';
 
 interface NumberEntry {
   number?: number;
@@ -16,58 +19,84 @@ interface NumberEntry {
   pattern?: string;
 }
 
-export default function NumbersPage() {
-  const [numbers, setNumbers] = useState<NumberEntry[]>([]);
-  const [loaded, setLoaded] = useState(false);
+const value = (e: NumberEntry, i: number) => e.number ?? e.numeral ?? e.value ?? i + 1;
+const word = (e: NumberEntry) => e.jenjo || e.dza || e.word || '';
 
-  useEffect(() => {
-    getNumbers()
-      .then((res) => {
-        if (Array.isArray(res)) {
-          setNumbers(res);
-        } else if (res.cardinal) {
-          setNumbers(res.cardinal);
-        } else {
-          setNumbers((Object.values(res).find(Array.isArray) as NumberEntry[]) ?? []);
-        }
-      })
-      .catch(console.error)
-      .finally(() => setLoaded(true));
-  }, []);
+async function loadNumbers(): Promise<NumberEntry[]> {
+  const res = await getNumbers();
+  const list: NumberEntry[] = Array.isArray(res)
+    ? res
+    : (res.cardinal ?? Object.values(res).find(Array.isArray) ?? []);
+  return list
+    .map((e, i) => ({ ...e, number: value(e, i) }))
+    .sort((a, b) => a.number - b.number);
+}
+
+export default function NumbersPage() {
+  const { data = [], status, retry } = useLoad('numbers', loadNumbers);
+  const [picked, setPicked] = useState(6);
+  const entry = data.find((e) => e.number === picked);
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Navbar />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-10">
-        <h1 className="font-display text-4xl font-bold text-green">Numbers</h1>
-        <p className="mt-2 text-muted">
-          Note: 6 = “sibling of 1”, 7 = “sibling of 2”, and so on.
+      <LessonHeader
+        band="gold"
+        title="Numbers"
+        intro="Jenjo counts in fives. Six is “the sibling of one”, seven “the sibling of two”, and so on up to nine."
+        stage={
+          <SoloStage
+            subject={
+              picked <= 20
+                ? { kind: 'count', count: picked }
+                : { kind: 'text', text: String(picked), color: '#1b44d8', side: '#ffffff' }
+            }
+          />
+        }
+        caption={
+          entry ? (
+            <p className="flex items-baseline gap-3 font-display font-bold">
+              <span className="text-xl font-black">{picked}</span>
+              <span lang="jen">{word(entry)}</span>
+            </p>
+          ) : null
+        }
+      >
+        <p className="mt-6 min-h-20 max-md:hidden" aria-live="polite">
+          {entry && (
+            <>
+              <span className="font-display text-3xl font-extrabold">{picked}</span>
+              <span className="mt-1 block font-display text-xl font-bold" lang="jen">{word(entry)}</span>
+            </>
+          )}
         </p>
+      </LessonHeader>
 
-        {!loaded ? (
-          <Loader />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-8">
+        {status !== 'ready' ? (
+          <LoadState status={status} onRetry={retry} />
         ) : (
-          <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {numbers.map((entry, i) => {
-              const num = entry.number ?? entry.numeral ?? entry.value ?? i + 1;
-              const word = entry.jenjo || entry.dza || entry.word || '—';
-              const note = entry.note || entry.pattern;
+          <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {data.map((e) => {
+              const selected = e.number === picked;
               return (
-                <div
-                  key={i}
-                  className="flex flex-col items-center rounded-2xl border border-line bg-paper p-5 text-center transition-all hover:-translate-y-0.5 hover:border-ochre hover:shadow-md"
-                >
-                  <span className="grid h-12 w-12 place-items-center rounded-full bg-green font-display text-xl font-bold text-ochre">
-                    {num}
-                  </span>
-                  <p className="mt-3 font-display text-lg font-bold text-green">{word}</p>
-                  {note && <p className="mt-0.5 text-xs text-muted">{note}</p>}
-                </div>
+                <li key={e.number}>
+                  <button
+                    onClick={() => setPicked(e.number!)}
+                    aria-pressed={selected}
+                    className={`flex h-full w-full items-center gap-4 rounded-2xl p-4 text-left transition-colors ${
+                      selected ? 'bg-gold' : 'bg-mist hover:bg-gold-soft'
+                    }`}
+                  >
+                    <span className="min-w-20 font-display text-2xl font-black tabular-nums">{e.number}</span>
+                    <span className="font-display text-base font-bold" lang="jen">{word(e)}</span>
+                  </button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </main>
+      <Footer />
     </div>
   );
 }

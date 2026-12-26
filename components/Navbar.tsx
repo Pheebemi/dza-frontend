@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -11,78 +11,69 @@ const links = [
   { href: '/learn', label: 'Learn' },
 ];
 
-export default function Navbar() {
+const subscribe = (notify: () => void) => {
+  window.addEventListener('storage', notify);
+  return () => window.removeEventListener('storage', notify);
+};
+
+export default function Navbar({ onCloth = false }: { onCloth?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [username, setUsername] = useState<string | null>(null);
-
-  useEffect(() => {
-    setUsername(getUsername());
-  }, [pathname]);
+  const username = useSyncExternalStore(subscribe, getUsername, () => null);
 
   const handleLogout = () => {
     logout();
     localStorage.removeItem('pheebemi_conversation_id');
-    setUsername(null);
     router.push('/login');
   };
 
+  const idle = onCloth ? 'text-white hover:bg-white/15' : 'text-ink hover:bg-cobalt-soft';
+  const current = onCloth ? 'bg-white text-cobalt' : 'bg-cobalt text-white';
+
   return (
-    <header className="sticky top-0 z-40">
-      <nav className="border-b border-line bg-cream/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-2">
-            <Image src="/logo.png" alt="Pheebemi" width={36} height={36} priority className="h-9 w-9" />
-            <span className="font-display text-xl font-bold tracking-tight text-green">
-              Pheebemi
-            </span>
-          </Link>
+    <header
+      className={`relative z-40 ${onCloth ? 'bg-cobalt text-white' : 'border-b border-line bg-paper text-ink'}`}
+    >
+      <nav aria-label="Main" className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-8">
+        <Link href="/" className="flex items-center gap-2.5 rounded-xl">
+          <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-white">
+            <Image src="/logo.png" alt="" width={64} height={64} priority className="absolute -left-3 -top-3 h-16 w-16 max-w-none" />
+          </span>
+          <span className="font-display text-base font-bold max-[430px]:sr-only sm:text-lg">Pheebemi</span>
+        </Link>
 
-          <div className="flex items-center gap-1">
-            {links.map((l) => {
-              const active =
-                l.href === '/learn'
-                  ? pathname.startsWith('/learn')
-                  : pathname === l.href;
-              return (
-                <Link
-                  key={l.href}
-                  href={l.href}
-                  className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
-                    active
-                      ? 'bg-green text-paper'
-                      : 'text-ink/70 hover:bg-green-soft hover:text-green'
-                  }`}
-                >
-                  {l.label}
-                </Link>
-              );
-            })}
-
-            {username ? (
-              <div className="ml-1 flex items-center gap-2 border-l border-line pl-2">
-                <span className="hidden text-sm font-medium text-muted sm:inline">
-                  {username}
-                </span>
-                <button
-                  onClick={handleLogout}
-                  className="rounded-full px-3 py-2 text-sm font-semibold text-ink/70 transition-colors hover:bg-clay-soft hover:text-clay"
-                >
-                  Log out
-                </button>
-              </div>
-            ) : (
+        <div className="flex items-center gap-1">
+          {links.map((l) => {
+            const active = l.href === '/learn' ? pathname.startsWith('/learn') : pathname === l.href;
+            return (
               <Link
-                href="/login"
-                className="ml-1 rounded-full border border-green px-4 py-2 text-sm font-semibold text-green transition-colors hover:bg-green hover:text-paper"
+                key={l.href}
+                href={l.href}
+                aria-current={active ? 'page' : undefined}
+                className={`rounded-xl px-3.5 py-2 font-bold transition-colors sm:px-4 ${active ? current : idle}`}
               >
-                Log in
+                {l.label}
               </Link>
-            )}
-          </div>
+            );
+          })}
+
+          {username ? (
+            <>
+              <span className="ml-2 hidden max-w-40 truncate opacity-80 md:inline">{username}</span>
+              <button onClick={handleLogout} className={`rounded-xl px-3.5 py-2 font-bold transition-colors ${idle}`}>
+                Log out
+              </button>
+            </>
+          ) : (
+            <Link
+              href="/login"
+              className="ml-1 rounded-xl bg-gold px-4 py-2 font-bold text-ink transition-colors hover:bg-[#ffc845]"
+            >
+              Log in
+            </Link>
+          )}
         </div>
       </nav>
-      <div className="pattern-strip" />
     </header>
   );
 }

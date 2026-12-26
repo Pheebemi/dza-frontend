@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
-import Image from 'next/image';
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import ChatBubble from '@/components/ChatBubble';
 import ChatInput from '@/components/ChatInput';
 import ConversationSidebar from '@/components/ConversationSidebar';
+import { SoloStage } from '@/components/three';
+import type { Subject } from '@/components/three/SoloScene';
 import {
   sendMessage,
   getConversation,
@@ -19,11 +20,13 @@ import {
 
 const STORAGE_KEY = 'pheebemi_conversation_id';
 
-const WELCOME: Message = {
-  role: 'assistant',
-  content:
-    "Səko! I'm Pheebemi, your Jenjo language tutor.\n\nAsk me anything in English and I'll teach you how to say it in Jenjo, or type Jenjo and I'll explain it!",
-};
+const ASK_KEY = 'pheebemi_ask';
+
+// Always messages[0]; shown as the empty state rather than as a bubble.
+const WELCOME: Message = { role: 'assistant', content: '' };
+
+// ə, the vowel in "Səko", is Pheebemi's face.
+const FACE: Subject = { kind: 'text', text: 'ə', color: '#1b44d8', side: '#f7b51b' };
 
 const SUGGESTIONS = [
   'How do I say hello?',
@@ -33,14 +36,39 @@ const SUGGESTIONS = [
 
 type UiMessage = Message & { isError?: boolean };
 
+const subscribe = (notify: () => void) => {
+  window.addEventListener('storage', notify);
+  return () => window.removeEventListener('storage', notify);
+};
+
+/** A question handed over from another page (/chat?ask=…), kept across login. */
+function takeQuestion() {
+  const fromUrl = new URLSearchParams(window.location.search).get('ask');
+  return fromUrl ?? sessionStorage.getItem(ASK_KEY) ?? '';
+}
+
 export default function ChatPage() {
   const router = useRouter();
-  const [authed, setAuthed] = useState(false);
+  const authed = useSyncExternalStore(subscribe, () => getToken() !== null, () => false);
+
+  // Require login: redirect to /login if there's no token.
+  useEffect(() => {
+    if (getToken()) return;
+    const question = takeQuestion();
+    if (question) sessionStorage.setItem(ASK_KEY, question);
+    router.replace('/login');
+  }, [router]);
+
+  return authed ? <ChatRoom /> : null;
+}
+
+function ChatRoom() {
+  const [draft] = useState(takeQuestion);
   const [messages, setMessages] = useState<UiMessage[]>([WELCOME]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const [restoring, setRestoring] = useState(true);
+  const [restoring, setRestoring] = useState(() => localStorage.getItem(STORAGE_KEY) !== null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -91,24 +119,17 @@ export default function ChatPage() {
       .catch(() => {});
   }, []);
 
-  // Require login: redirect to /login if there's no token.
+  // The question now lives in the input; don't fill it in again on reload.
   useEffect(() => {
-    if (!getToken()) {
-      router.replace('/login');
-      return;
-    }
-    setAuthed(true);
-  }, [router]);
+    sessionStorage.removeItem(ASK_KEY);
+    if (window.location.search) window.history.replaceState(null, '', '/chat');
+  }, []);
 
   // Resume a saved conversation + load the sidebar list on first load.
   useEffect(() => {
-    if (!authed) return;
     refreshList();
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) {
-      setRestoring(false);
-      return;
-    }
+    if (!saved) return;
     getConversation(saved)
       .then((data) => {
         if (data.messages.length > 0) {
@@ -124,7 +145,7 @@ export default function ChatPage() {
         /* backend unreachable — keep the welcome screen, don't wipe the id */
       })
       .finally(() => setRestoring(false));
-  }, [authed, refreshList]);
+  }, [refreshList]);
 
   useEffect(() => {
     // Don't yank to the bottom when we just prepended older messages.
@@ -249,12 +270,12 @@ export default function ChatPage() {
     if (id === conversationId) handleNewChat();
   };
 
-  const showSuggestions = messages.length === 1 && !loading && !restoring;
-
-  if (!authed) return null;
+  const empty = messages.length === 1 && !loading && !restoring;
+  const last = messages[messages.length - 1];
+  const canRetry = !loading && !streaming && messages.length > 1 && last.role === 'assistant';
 
   return (
-    <div className="flex h-dvh flex-col bg-cream">
+    <div className="flex h-dvh flex-col bg-paper">
       <Navbar />
 
       <div className="flex flex-1 overflow-hidden">
@@ -269,109 +290,93 @@ export default function ChatPage() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          {/* Sub-header */}
-          <div className="border-b border-line bg-cream/80 backdrop-blur-md">
-            <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setSidebarOpen(true)}
-                  aria-label="Open conversations"
-                  className="rounded-lg p-1.5 text-muted hover:bg-green-soft hover:text-green lg:hidden"
-                >
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                  </svg>
-                </button>
-                <span className="text-sm font-medium text-muted">
-                  {conversationId ? 'Saved conversation' : 'New conversation'}
-                </span>
+          {/* Pheebemi: the 3D letter spins while it thinks. */}
+          <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-4 sm:px-6">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open your chats"
+              className="-ml-1.5 rounded-xl p-2 hover:bg-cobalt-soft lg:hidden"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+              </svg>
+            </button>
+            {!empty && (
+              <div className="h-12 w-12 shrink-0">
+                <SoloStage subject={FACE} busy={loading} close />
               </div>
-            </div>
+            )}
+            <p className="font-display font-bold">Pheebemi</p>
+            <p role="status" className="text-muted">
+              {loading ? 'Thinking…' : ''}
+            </p>
           </div>
 
-          {/* Messages */}
-          <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-2xl px-4 py-6">
-              {(loadingOlder || hasMore) && (
-                <div className="mb-4 flex justify-center">
-                  <span className="text-xs text-muted">
-                    {loadingOlder ? 'Loading earlier messages…' : 'Scroll up for earlier messages'}
-                  </span>
+          <div ref={scrollRef} onScroll={handleScroll} className="thin-scroll flex-1 overflow-y-auto">
+            {empty ? (
+              <div className="mx-auto flex min-h-full max-w-2xl flex-col items-center justify-center px-4 py-8 text-center">
+                <div className="h-52 w-full max-w-sm cursor-grab touch-pan-y active:cursor-grabbing sm:h-64">
+                  <SoloStage subject={FACE} />
                 </div>
-              )}
-
-              {messages.map((msg) => (
-                <ChatBubble
-                  key={msg.id ?? `local-${msg.role}-${msg.created_at ?? 'welcome'}`}
-                  role={msg.role}
-                  content={msg.content}
-                  isError={msg.isError}
-                  createdAt={msg.created_at}
-                />
-              ))}
-
-              {!loading &&
-                !streaming &&
-                messages.length > 1 &&
-                messages[messages.length - 1].role === 'assistant' && (
-                  <div className="mb-4 flex">
-                    <button
-                      onClick={handleRetry}
-                      className="ml-10 flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-xs font-semibold text-muted transition-colors hover:border-ochre hover:text-green"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        <path
-                          d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      Retry
-                    </button>
-                  </div>
-                )}
-
-              {loading && (
-                <div className="mb-4 flex items-center gap-2.5">
-                  <Image
-                    src="/logo.png"
-                    alt="Pheebemi"
-                    width={32}
-                    height={32}
-                    className="h-8 w-8 shrink-0 rounded-full border border-line bg-paper p-0.5"
-                  />
-                  <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-line bg-paper px-4 py-3.5">
-                    <span className="typing-dot h-2 w-2 rounded-full bg-green [animation-delay:0ms]" />
-                    <span className="typing-dot h-2 w-2 rounded-full bg-green [animation-delay:200ms]" />
-                    <span className="typing-dot h-2 w-2 rounded-full bg-green [animation-delay:400ms]" />
-                  </div>
-                </div>
-              )}
-
-              {showSuggestions && (
-                <div className="mt-2 flex flex-wrap gap-2">
+                <h1 className="mt-2 font-display text-3xl font-black sm:text-4xl">Səko! What shall we say?</h1>
+                <p className="mt-3 max-w-md text-lg text-muted">
+                  Write in English to learn it in Jenjo, or write in Jenjo to have it explained.
+                </p>
+                <div className="mt-6 flex flex-wrap justify-center gap-2">
                   {SUGGESTIONS.map((s) => (
                     <button
                       key={s}
                       onClick={() => handleSend(s)}
-                      className="rounded-full border border-line bg-paper px-4 py-2 text-sm text-green transition-colors hover:border-ochre hover:bg-ochre-soft"
+                      className="rounded-xl bg-gold-soft px-4 py-2.5 font-bold transition-colors hover:bg-gold"
                     >
                       {s}
                     </button>
                   ))}
                 </div>
-              )}
+              </div>
+            ) : (
+              <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
+                {restoring && <p className="py-10 text-center text-muted">Opening your last chat…</p>}
+                {(loadingOlder || hasMore) && (
+                  <p className="mb-4 text-center text-sm text-muted">
+                    {loadingOlder ? 'Loading earlier messages…' : 'Scroll up for earlier messages'}
+                  </p>
+                )}
 
-              <div ref={bottomRef} />
-            </div>
+                {messages.slice(1).map((msg) => (
+                  <ChatBubble
+                    key={msg.id ?? `local-${msg.role}-${msg.created_at}`}
+                    role={msg.role}
+                    content={msg.content}
+                    isError={msg.isError}
+                    createdAt={msg.created_at}
+                  />
+                ))}
+
+                {canRetry && (
+                  <button
+                    onClick={handleRetry}
+                    className="mb-4 rounded-xl px-3 py-1.5 font-bold text-cobalt hover:bg-cobalt-soft"
+                  >
+                    {last && 'isError' in last && last.isError ? 'Try again' : 'Answer again'}
+                  </button>
+                )}
+
+                {loading && (
+                  <div className="mb-4 flex w-fit gap-1.5 rounded-3xl rounded-bl-md bg-mist px-5 py-5" aria-hidden="true">
+                    <span className="typing-dot h-2.5 w-2.5 rounded-full bg-red" />
+                    <span className="typing-dot h-2.5 w-2.5 rounded-full bg-gold [animation-delay:150ms]" />
+                    <span className="typing-dot h-2.5 w-2.5 rounded-full bg-leaf [animation-delay:300ms]" />
+                  </div>
+                )}
+              </div>
+            )}
+            <div ref={bottomRef} />
           </div>
 
-          {/* Input */}
-          <div className="border-t border-line bg-cream/90 backdrop-blur-md">
-            <div className="mx-auto max-w-2xl">
-              <ChatInput onSend={handleSend} disabled={loading || streaming} />
+          <div className="border-t border-line">
+            <div className="mx-auto max-w-3xl sm:px-3">
+              <ChatInput onSend={handleSend} disabled={loading || streaming} initialValue={draft} />
             </div>
           </div>
         </main>

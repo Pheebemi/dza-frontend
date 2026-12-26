@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Navbar from '@/components/Navbar';
-import Loader from '@/components/Loader';
+import { useState } from 'react';
+import LessonHeader from '@/components/LessonHeader';
+import LoadState from '@/components/LoadState';
+import Footer from '@/components/Footer';
+import { SoloStage } from '@/components/three';
 import { getAlphabet } from '@/lib/api';
+import { useLoad } from '@/lib/useLoad';
 
 interface AlphabetEntry {
   letter?: string;
@@ -14,74 +17,86 @@ interface AlphabetEntry {
   english?: string;
 }
 
-export default function AlphabetPage() {
-  const [data, setData] = useState<AlphabetEntry[]>([]);
-  const [selected, setSelected] = useState<AlphabetEntry | null>(null);
+/** "Dz dz" → "dz", "Əə" → "ə": the small form is what learners meet most. */
+function smallForm(letter: string) {
+  const parts = letter.trim().split(/\s+/);
+  if (parts.length > 1) return parts[parts.length - 1];
+  const chars = [...letter.trim()];
+  return chars.length === 2 && chars[0] !== chars[0].toLowerCase() ? chars[1] : letter.toLowerCase();
+}
 
-  useEffect(() => {
-    getAlphabet().then(setData).catch(console.error);
-  }, []);
+const example = (e: AlphabetEntry) => e.example || e.example_word || '';
+const meaning = (e: AlphabetEntry) => e.meaning || e.english || '';
+
+export default function AlphabetPage() {
+  const { data, status, retry } = useLoad<AlphabetEntry[]>('alphabet', getAlphabet);
+  const [index, setIndex] = useState<number | null>(null);
+
+  const letters = Array.isArray(data) ? data : [];
+  // Open on ə, the letter in "Səko" that English readers trip over first.
+  const start = Math.max(0, letters.findIndex((e) => (e.letter || e.character || '').includes('ə')));
+  const at = index ?? start;
+  const entry = letters[at];
+  const name = entry ? entry.letter || entry.character || '' : 'Əə';
 
   return (
     <div className="flex min-h-screen flex-col">
-      <Navbar />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-10">
-        <h1 className="font-display text-4xl font-bold text-green">Jenjo Alphabet</h1>
-        <p className="mt-2 text-muted">Tap a letter to see an example word</p>
+      <LessonHeader
+        band="red"
+        title="Alphabet"
+        intro="Choose a letter to pick it up. Drag it around to see its shape from every side."
+        stage={<SoloStage subject={{ kind: 'text', text: smallForm(name) }} />}
+        caption={entry ? <Caption name={name} word={example(entry)} meaning={meaning(entry)} compact /> : null}
+      >
+        <div className="mt-6 min-h-24 max-md:hidden" aria-live="polite">
+          {entry && <Caption name={name} word={example(entry)} meaning={meaning(entry)} />}
+        </div>
+      </LessonHeader>
 
-        {data.length === 0 ? (
-          <Loader />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-10 sm:px-8">
+        {status !== 'ready' ? (
+          <LoadState status={status} onRetry={retry} />
         ) : (
-          <div className="mt-8 grid grid-cols-3 gap-3 sm:grid-cols-5">
-            {data.map((entry, i) => {
-              const letter = entry.letter || entry.character || '?';
+          <ul className="grid grid-cols-4 gap-2.5 sm:grid-cols-6 lg:grid-cols-10">
+            {letters.map((e, i) => {
+              const selected = i === at;
               return (
-                <button
-                  key={i}
-                  onClick={() => setSelected(entry)}
-                  className="flex flex-col items-center gap-1 rounded-2xl border border-line bg-paper py-5 transition-all hover:-translate-y-0.5 hover:border-ochre hover:shadow-md"
-                >
-                  <span className="font-display text-2xl font-bold text-green">{letter}</span>
-                  <span className="max-w-full truncate px-2 text-xs text-muted">
-                    {entry.example || entry.example_word || ''}
-                  </span>
-                </button>
+                <li key={i}>
+                  <button
+                    onClick={() => setIndex(i)}
+                    aria-pressed={selected}
+                    className={`flex aspect-square w-full flex-col items-center justify-center rounded-2xl px-1 transition-[background-color,transform] duration-200 ${
+                      selected
+                        ? 'bg-red text-white'
+                        : e.letter && /[əɛɨɔƏƐƗƆ]/.test(e.letter)
+                          ? 'bg-red-soft hover:-translate-y-0.5'
+                          : 'bg-mist hover:-translate-y-0.5 hover:bg-cobalt-soft'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap font-display text-lg font-extrabold sm:text-2xl">{e.letter || e.character}</span>
+                    <span className={`mt-1 max-w-full truncate text-sm ${selected ? '' : 'text-muted'}`}>{example(e)}</span>
+                  </button>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </main>
-
-      {/* Modal */}
-      {selected && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="animate-rise w-full max-w-xs rounded-3xl border border-line bg-paper p-8 text-center shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="font-display text-7xl font-bold text-green">
-              {selected.letter || selected.character}
-            </p>
-            {(selected.example || selected.example_word) && (
-              <p className="mt-4 text-xl font-semibold text-ink">
-                {selected.example || selected.example_word}
-              </p>
-            )}
-            {(selected.meaning || selected.english) && (
-              <p className="mt-1 text-muted">{selected.meaning || selected.english}</p>
-            )}
-            <button
-              onClick={() => setSelected(null)}
-              className="mt-6 w-full rounded-full bg-green py-3 font-semibold text-paper transition-colors hover:bg-green-deep"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
+      <Footer />
     </div>
+  );
+}
+
+function Caption({ name, word, meaning, compact }: { name: string; word: string; meaning: string; compact?: boolean }) {
+  return (
+    <p className={compact ? 'flex items-baseline gap-3' : ''}>
+      <span className={`font-display font-extrabold ${compact ? 'text-xl text-red' : 'text-2xl'}`}>{name}</span>
+      {word && (
+        <span className={compact ? 'text-lg' : 'mt-1 block text-xl'}>
+          as in <strong lang="jen">{word}</strong>
+          {meaning && <>, {meaning}</>}
+        </span>
+      )}
+    </p>
   );
 }
